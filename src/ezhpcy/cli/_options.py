@@ -106,7 +106,10 @@ HostOpt = Annotated[
     str | None,
     Parameter(
         name=["--host", "-h"],
-        help="Login node address.",
+        help=(
+            "Login node: a host name, an IP address, or a Host alias from your "
+            "SSH config."
+        ),
         env_var=HOST_ENV_VAR,
         group=CONNECTION_PANEL,
     ),

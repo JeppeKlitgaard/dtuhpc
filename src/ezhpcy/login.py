@@ -15,11 +15,13 @@ key is accepted. So when no key is accepted, and the server never offered a
 password, connecting fails with `KeyRequired`, without a password tried: a
 password, given or asked for, couldn't have helped.
 
-Host keys are checked against ~/.ssh/known_hosts and EzHPCy's own known hosts
-file. For an unknown host the caller's `Prompts.accept_host_key` is awaited; a
-key it accepts is appended to EzHPCy's file, and EzHPCy connects again;
-~/.ssh/known_hosts is only read. A host known with another key is refused
-without asking.
+Host keys are checked against the known hosts files `ssh` reads for the host
+(the SSH config's `UserKnownHostsFile` for it, by default ~/.ssh/known_hosts)
+and EzHPCy's own known hosts file, under its `HostKeyAlias` or else its
+`HostName`, as in OpenSSH. For an unknown host the caller's
+`Prompts.accept_host_key` is awaited; a key it accepts is appended to EzHPCy's
+file under that name, and EzHPCy connects again; the other files are only read.
+A host known with another key is refused without asking.
 
 Nothing is asked during authentication itself, so a prompt may block the event
 loop, and the server's login timeout doesn't run while the user types. Without
@@ -35,8 +37,9 @@ from enum import Enum, auto
 lazy import asyncio
 lazy import getpass
 lazy import os
-lazy from collections.abc import Awaitable, Callable
+lazy from collections.abc import Awaitable, Callable, Sequence
 lazy from pathlib import Path
+lazy from typing import cast
 
 lazy import asyncssh
 lazy import keyring
@@ -197,14 +200,24 @@ async def connect(
     known_hosts_file = local_files.login_known_hosts_file
     if password is None:
         password = await asyncio.to_thread(read_password, login)
-    known_hosts = await asyncio.to_thread(_KnownHosts.load, known_hosts_file)
+    try:
+        configured = await asyncio.to_thread(ssh.ssh_config, login)
+    except asyncssh.ConfigParseError as error:
+        raise ConnectionFailed(
+            t"Could not read the SSH configuration: {error}"
+        ) from error
+    known_hosts = await asyncio.to_thread(
+        _KnownHosts.load, [*_user_known_hosts_files(configured), known_hosts_file]
+    )
+    # What asyncssh, as OpenSSH, looks the host key up by.
+    key_host = configured.host_key_alias or configured.host
     given = password
     password_attempts = 0
     try:
         while True:
             client = _LoginClient(known_hosts, progress)
             connect_options: dict[str, object] = {"known_hosts": known_hosts.combined()}
-            if not known_hosts.files_knowing(login.host, login.port):
+            if not known_hosts.files_knowing(key_host, configured.port):
                 connect_options["server_host_key_algs"] = list(_UNKNOWN_HOST_KEY_ALGS)
             if password is not None:
                 connect_options["password"] = client.sending(password)
@@ -324,14 +337,14 @@ class _KnownHosts:
         self.lines = lines
 
     @classmethod
-    def load(cls, known_hosts_file: Path) -> _KnownHosts:
+    def load(cls, files: Sequence[Path]) -> _KnownHosts:
         """
-        Read ~/.ssh/known_hosts and EzHPCy's `known_hosts_file` line by line.
-        asyncssh rejects a whole file over one line it can't read (paramiko
-        skipped such lines), so a bad line is skipped with a warning.
+        Read `files` line by line. asyncssh rejects a whole file over one line it
+        can't read (paramiko skipped such lines), so a bad line is skipped with a
+        warning.
         """
         lines: dict[Path, list[str]] = {}
-        for file in (Path("~/.ssh/known_hosts").expanduser(), known_hosts_file):
+        for file in files:
             try:
                 text = file.read_text(encoding="utf-8")
             # NotADirectoryError: a parent is a file (Windows reports that as
@@ -376,6 +389,22 @@ class _KnownHosts:
         its IP address counts as unknown, as in OpenSSH.
         """
         return [file for file, lines in self.lines.items() if _knows(lines, host, port)]
+
+
+def _user_known_hosts_files(
+    configured: asyncssh.SSHClientConnectionOptions,
+) -> list[Path]:
+    """
+    The known hosts files `ssh` reads for the host, besides its global ones: the
+    SSH config's `UserKnownHostsFile` for it (none for `none`), or
+    ~/.ssh/known_hosts.
+    """
+    files = cast(
+        "list[str] | tuple[()]", configured.config.get("UserKnownHostsFile", ())
+    )
+    if files == ():
+        return [Path("~/.ssh/known_hosts").expanduser()]
+    return [Path(file).expanduser() for file in files]
 
 
 def _knows(lines: list[str], host: str, port: int) -> bool:

@@ -3,7 +3,6 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import Annotated, ClassVar, Literal, TypedDict
 lazy import hashlib
-lazy import ipaddress
 lazy import json
 lazy from collections.abc import Mapping
 lazy from pathlib import Path, PurePosixPath
@@ -19,13 +18,11 @@ from pydantic import (
     Field,
     PlainSerializer,
     Strict,
-    TypeAdapter,
     ValidationError,
     ValidationInfo,
     field_validator,
     model_validator,
 )
-lazy from pydantic_extra_types.domain import DomainStr
 
 from ezhpcy.messages import MessageError
 lazy from ezhpcy.constants import APPS_DIRECTORY_NAME, EZHPCY_VERSION, PACKAGE_NAME
@@ -98,18 +95,32 @@ def _whole_seconds(value: timedelta) -> timedelta:
 Seconds = Annotated[timedelta, PlainSerializer(_as_seconds, when_used="json")]
 
 
+# What OpenSSH refuses in a host name given on its command line, as a
+# ProxyCommand's `%h` puts the name in a shell command (in asyncssh too).
+_HOST_NAME_REFUSED = frozenset("'`\"$\\;&<>|(){},")
+
+
 def _host_name(value: str) -> str:
-    try:
-        ipaddress.ip_address(value)
-    except ValueError:
-        try:
-            TypeAdapter(DomainStr).validate_python(value)
-        except ValidationError:
-            raise ValueError("must be a domain name or an IP address") from None
+    if (
+        not value
+        or value.startswith("-")
+        or any(
+            character in _HOST_NAME_REFUSED
+            or character.isspace()
+            or not character.isprintable()
+            for character in value
+        )
+    ):
+        raise ValueError(
+            "must be a host name, an IP address, or a Host alias from the SSH "
+            "config, not starting with '-', and without whitespace, control "
+            "characters, or any of '`\"$\\;&<>|(){},"
+        )
     return value
 
 
-# A domain name, or an IP address.
+# A host name, an IP address, or a `Host` alias from ~/.ssh/config, which
+# asyncssh resolves when connecting.
 HostName = Annotated[str, AfterValidator(_host_name)]
 
 
@@ -398,7 +409,8 @@ class Login(BaseModel):
 
     host: HostName
     user: str = Field(min_length=1)
-    port: int = Field(default=22, ge=1, le=65535)
+    # None for the SSH config's `Port` for the host, or 22.
+    port: int | None = Field(default=None, ge=1, le=65535)
     # How often to check that the connection is alive.
     keepalive_interval: timedelta = Field(default=timedelta(seconds=30), gt=_ZERO)
     password_fd: Annotated[int, Strict(), Field(ge=0)] | None = None

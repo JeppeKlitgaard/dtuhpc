@@ -35,7 +35,7 @@ def route_login(
     connect = login_module.connect
 
     async def connect_to_server(login: Login, **options: object) -> ssh.RemoteHost:
-        # Profiles' hosts are domain names.
+        # Profiles name real login nodes.
         routed = login.model_copy(update={"host": server.host, "port": server.port})
         with ssh_options(client_keys=[server.client_key], agent_path=None):
             host = await connect(routed, **options)

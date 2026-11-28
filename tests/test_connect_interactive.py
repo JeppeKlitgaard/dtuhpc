@@ -21,14 +21,18 @@ from ezhpcy.cli.utils.ssh import cli_prompts
 from ezhpcy.config import local_files
 from ezhpcy.login import (
     AuthenticationFailed,
+    ConnectionFailed,
     HostKeyChanged,
     HostKeyUnknown,
+    HostUnreachable,
     PasswordRequired,
 )
 from ezhpcy.ssh import RemoteHost
+from ezhpcy.tunnel.ssh_config import WorkerHost, include_line, write_active_host_config
 from ezhpcy.types import Login
 from tests.support.login import ssh_options
 from tests.support.sshserver import KbdintPrompt, SSHTestServer, reply
+from tests.support.worker import NODE, worker_credentials, worker_sshd
 
 WAIT_SECONDS = 5
 
@@ -96,16 +100,24 @@ async def _connect(
     password_prompt: bool = True,
     **options: object,
 ) -> RemoteHost:
-    """Connect with the CLI's prompts."""
+    """Connect to `server` with the CLI's prompts."""
     login = Login(
         user=server.user,
-        host=server.host,
+        host=host or server.host,
         port=server.port,
         password_prompt=password_prompt,
     )
-    if host is not None:
-        # `Login.host` accepts no single-label name, such as `localhost`.
-        login = login.model_copy(update={"host": host})
+    return await _connect_as(server, login, password=password, **options)
+
+
+async def _connect_as(
+    server: SSHTestServer,
+    login: Login,
+    *,
+    password: str | None = None,
+    **options: object,
+) -> RemoteHost:
+    """Connect as `login` says, with the CLI's prompts and `server`'s client key."""
     with ssh_options(client_keys=[server.client_key], agent_path=None, **options):
         return await login_module.connect(
             login,
@@ -570,6 +582,129 @@ async def test_a_host_known_only_by_its_address_counts_as_unknown(
     # Asked about, not refused as a changed key.
     assert prompts.asked == [("Do you want to accept this host key?: ", False)]
     assert known_hosts_file.read_text().startswith(f"[localhost]:{ssh_server.port} ")
+
+
+# ruff: enable[ASYNC240]
+
+
+# Host aliases from the SSH config
+
+# ruff: disable[ASYNC240]  # SSH configs and known hosts files are small and local
+
+
+def _ssh_config(system_known_hosts: Path, text: str) -> None:
+    """Write ~/.ssh/config, beside `system_known_hosts`."""
+    (system_known_hosts.parent / "config").write_text(text)
+
+
+async def test_a_host_alias_connects_to_its_host_name_and_port(
+    ssh_server: SSHTestServer,
+    known_hosts_file: Path,
+    system_known_hosts: Path,
+    prompts: Prompts,
+):
+    _trust(ssh_server, known_hosts_file)
+    _ssh_config(
+        system_known_hosts,
+        f"Host hpc\n    HostName {ssh_server.host}\n    Port {ssh_server.port}\n",
+    )
+    ssh_server.command("hostname", reply(stdout="login1\n"))
+
+    login = Login(user=ssh_server.user, host="hpc")
+    async with await _connect_as(ssh_server, login) as host:
+        assert await host.run(["hostname"]) == "login1\n"
+
+    # Its key was looked up by its HostName and port.
+    assert prompts.asked == []
+
+
+async def test_a_given_port_wins_over_the_alias_s(
+    ssh_server: SSHTestServer,
+    known_hosts_file: Path,
+    system_known_hosts: Path,
+    prompts: Prompts,
+):
+    _trust(ssh_server, known_hosts_file)
+    # Nothing listens on port 1.
+    _ssh_config(
+        system_known_hosts, f"Host hpc\n    HostName {ssh_server.host}\n    Port 1\n"
+    )
+
+    login = Login(user=ssh_server.user, host="hpc", port=ssh_server.port)
+    async with await _connect_as(ssh_server, login):
+        pass
+
+    assert prompts.asked == []
+
+
+async def test_a_host_key_accepted_for_an_alias_is_saved_under_its_host_name(
+    ssh_server: SSHTestServer,
+    known_hosts_file: Path,
+    system_known_hosts: Path,
+    prompts: Prompts,
+):
+    """As in OpenSSH, so that the host is known by either name."""
+    _ssh_config(
+        system_known_hosts,
+        f"Host hpc\n    HostName {ssh_server.host}\n    Port {ssh_server.port}\n",
+    )
+    prompts.answers = [True]
+
+    async with await _connect_as(ssh_server, Login(user=ssh_server.user, host="hpc")):
+        pass
+
+    assert known_hosts_file.read_text() == ssh_server.known_hosts_line
+    async with await _connect(ssh_server):
+        pass
+    assert len(prompts.asked) == 1
+
+
+async def test_a_running_tunnel_s_alias_reaches_its_worker(
+    ssh_server: SSHTestServer,
+    known_hosts_file: Path,
+    system_known_hosts: Path,
+    prompts: Prompts,
+    tmp_path: Path,
+):
+    """
+    With only the Host block the tunnel writes, which ~/.ssh/config Includes: its
+    key, and its known hosts file, where the worker's key is pinned under
+    `HostKeyAlias`, and not under the loopback address and port.
+    """
+    credentials = worker_credentials()
+    with worker_sshd(ssh_server, tmp_path / "worker", credentials) as worker:
+        write_active_host_config(WorkerHost("dtu-gpu", credentials), worker.port)
+        _ssh_config(system_known_hosts, f"{include_line()}\n")
+
+        login = Login(user=credentials.login_user, host="dtu-gpu")
+        # No client key but the Host block's.
+        with ssh_options(agent_path=None):
+            async with await login_module.connect(login, prompts=cli_prompts()) as host:
+                assert await host.run(["hostname"]) == f"{NODE}\n"
+
+    assert prompts.asked == []
+    assert not known_hosts_file.exists()
+
+
+async def test_an_ssh_config_asyncssh_cant_read_fails_to_connect(
+    ssh_server: SSHTestServer, system_known_hosts: Path, prompts: Prompts
+):
+    _ssh_config(system_known_hosts, "Host hpc\n    Port twenty-two\n")
+
+    with pytest.raises(ConnectionFailed, match="Could not read the SSH configuration"):
+        await _connect_as(ssh_server, Login(user=ssh_server.user, host="hpc"))
+
+
+async def test_a_host_that_resolves_nowhere_is_unreachable(
+    ssh_server: SSHTestServer, known_hosts_file: Path, prompts: Prompts
+):
+    # `.invalid` never resolves.
+    login = Login(user=ssh_server.user, host="nowhere.invalid")
+
+    with pytest.raises(HostUnreachable):
+        await _connect_as(ssh_server, login)
+
+    assert prompts.asked == []
 
 
 # ruff: enable[ASYNC240]

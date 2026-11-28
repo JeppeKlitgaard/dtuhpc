@@ -79,18 +79,17 @@ async def connect(
 ) -> RemoteHost:
     """
     Connect to the login node. Keepalive follows `login`. asyncssh reads
-    ~/.ssh/config, as `ssh` does, so its `IdentityFile`, `IdentitiesOnly` and
-    `IdentityAgent` for the login node's host name pick the keys offered, and a
-    `ProxyJump` there is followed; `login`'s user and port, and what `options`
-    give, win over it. EzHPCy's own Host blocks, which a ~/.ssh/config may
-    Include, name tunnel aliases, not the login node. `options` are passed on to
-    `asyncssh.connect`, overriding these defaults. See `ezhpcy.login` for
-    passwords and host keys.
+    ~/.ssh/config, as `ssh` does, so `login.host` may be a Host alias there,
+    such as one of a running tunnel's: its `HostName` and `Port` are used, the
+    latter unless `login` gives a port; `login`'s user wins over its `User`.
+    Its `IdentityFile`, `IdentitiesOnly` and `IdentityAgent` pick the keys
+    offered, and a `ProxyJump` or `ProxyCommand` there is followed. `options`
+    are passed on to `asyncssh.connect`, overriding these defaults. See
+    `ezhpcy.login` for passwords and host keys.
     """
     client = client or SSHClient()
     defaults: dict[str, object] = {
-        "username": login.user,
-        "port": login.port,
+        **_endpoint(login),
         "keepalive_interval": login.keepalive_interval.total_seconds(),
         "keepalive_count_max": SERVER_ALIVE_COUNT_MAX,
     }
@@ -98,6 +97,33 @@ async def connect(
         login.host, client_factory=lambda: client, **(defaults | options)
     )
     return RemoteHost(conn, login, client.closed)
+
+
+def ssh_config(login: Login) -> asyncssh.SSHClientConnectionOptions:
+    """
+    What ~/.ssh/config makes of `login`'s host, as `connect` connects to it:
+    `host` is its `HostName`, and `port`, `host_key_alias` and `config` (the
+    options set for it) are asyncssh's. Reads the config: blocks.
+
+    Raises `asyncssh.ConfigParseError` for a config asyncssh can't read.
+    """
+    # `config=()` reads ~/.ssh/config, as `asyncssh.connect` does; the options'
+    # own default reads none. No keys are loaded: only where `connect` goes is
+    # wanted.
+    return asyncssh.SSHClientConnectionOptions(
+        host=login.host,
+        config=(),
+        client_keys=None,
+        agent_path=None,
+        **_endpoint(login),
+    )
+
+
+def _endpoint(login: Login) -> dict[str, object]:
+    """`login`'s user and port, if it has one, which win over the SSH config's."""
+    if login.port is None:
+        return {"username": login.user}
+    return {"username": login.user, "port": login.port}
 
 
 def private_directory() -> asyncssh.SFTPAttrs:

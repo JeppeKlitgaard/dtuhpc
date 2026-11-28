@@ -74,8 +74,12 @@ def test_auto_provision_can_be_disabled_from_the_environment(monkeypatch) -> Non
     assert config.auto_provision is False
 
 
-@pytest.mark.parametrize("host", ["login.example.com", "10.0.0.1", "::1"])
-def test_a_profiles_login_node_is_a_domain_name_or_an_ip_address(host: str) -> None:
+@pytest.mark.parametrize(
+    "host", ["login.example.com", "10.0.0.1", "::1", "hpc", "dtu-linuxsh"]
+)
+def test_a_profiles_login_node_is_a_host_name_an_ip_address_or_an_alias(
+    host: str,
+) -> None:
     config = config_module.Config.from_mapping(
         {"profile": {"base": {"connection": {"host": host, "user": "alice"}}}}
     )
@@ -83,10 +87,14 @@ def test_a_profiles_login_node_is_a_domain_name_or_an_ip_address(host: str) -> N
     assert config.profiles["base"].login.host == host
 
 
-def test_a_login_node_that_is_neither_is_refused() -> None:
-    with pytest.raises(ValidationError, match="must be a domain name or an IP address"):
+@pytest.mark.parametrize(
+    "host", ["", "not a host", "-oProxyCommand=calc", "hpc;calc", "$(calc)", "a\x00b"]
+)
+def test_a_login_node_that_ssh_would_refuse_is_refused(host: str) -> None:
+    """As `ssh` refuses them, as a ProxyCommand's `%h` would put them in a shell."""
+    with pytest.raises(ValidationError, match="must be a host name, an IP address"):
         config_module.Config.from_mapping(
-            {"profile": {"base": {"connection": {"host": "not a host"}}}}
+            {"profile": {"base": {"connection": {"host": host}}}}
         )
 
 

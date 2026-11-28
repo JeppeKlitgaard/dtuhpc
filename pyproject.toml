@@ -9,7 +9,6 @@ description = "A small tool to establish an SSH tunnel to an HPC compute node."
 requires-python = ">=3.15"
 dependencies = [
     # Pydantic
-    "pydantic-extra-types>=2.11.1",
     "pydantic-settings>=2.14.2",
     "pydantic>=2.13.5",
     # Templates

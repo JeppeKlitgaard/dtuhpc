@@ -6,8 +6,10 @@ from ezhpcy.cli import keyring as keyring_cli
 from tests.support.cli import invoke
 
 
+# An SSH config's Host alias names the account as given, not as resolved.
+@pytest.mark.parametrize("host", ["login.example.com", "hpc"])
 def test_keyring_set_stores_password_for_user_at_host(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, host: str
 ) -> None:
     calls: list[tuple[str, str, str]] = []
     monkeypatch.setattr(
@@ -17,21 +19,12 @@ def test_keyring_set_stores_password_for_user_at_host(
     )
 
     result = invoke(
-        [
-            "keyring",
-            "set",
-            "--user",
-            "alice",
-            "--host",
-            "login.example.com",
-            "--password",
-            "secret",
-        ],
+        ["keyring", "set", "--user", "alice", "--host", host, "--password", "secret"],
     )
 
     assert result.exit_code == 0
-    assert calls == [("ezhpcy", "alice@login.example.com", "secret")]
-    assert "alice@login.example.com" in result.stdout
+    assert calls == [("ezhpcy", f"alice@{host}", "secret")]
+    assert f"alice@{host}" in result.stdout
     assert "secret" not in result.stdout
 
 
@@ -153,4 +146,4 @@ def test_keyring_set_names_the_option_of_an_invalid_host() -> None:
 
     assert result.exit_code == 2
     assert 'Invalid value "not a host" for --host' in result.stderr
-    assert "must be a domain name or an IP address" in result.stderr
+    assert "must be a host name, an IP address, or a Host alias" in result.stderr
