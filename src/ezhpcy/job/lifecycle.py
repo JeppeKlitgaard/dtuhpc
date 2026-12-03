@@ -403,6 +403,7 @@ class JobLifecycle:
             t"exclusive={resources.exclusive:detail} "
             t"time_limit={resources.time_limit:detail} "
             t"memory_bytes={resources.memory_bytes:detail} "
+            t"requirements={resources.requirements!r:detail} "
             t"ports={self._worker_ports!s:detail} "
             t"heartbeat_interval={heartbeat_interval:detail:g} "
             t"heartbeat_timeout={heartbeat_timeout:detail:g}"
@@ -456,6 +457,7 @@ class JobLifecycle:
             gpus=resources.gpus,
             exclusive=resources.exclusive,
             queue=resources.queue,
+            requirements=resources.requirements,
             working_directory=remote_state.worker_cwd_dir(),
             stdout_path=logs_dir / f"worker-{token}.out",
             stderr_path=logs_dir / f"worker-{token}.err",

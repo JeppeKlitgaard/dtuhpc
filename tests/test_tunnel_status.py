@@ -121,6 +121,19 @@ def test_in_a_narrow_terminal_the_resources_go_below() -> None:
     ]
 
 
+def test_the_requirements_are_shown_with_the_resources() -> None:
+    resources = SERVING.resources
+    assert resources is not None
+    requirements = ("select[hname==node1]", "rusage[tmp=1GB]")
+    status = replace(
+        SERVING, resources=resources.model_copy(update={"requirements": requirements})
+    )
+
+    lines = shown(status, width=60)
+
+    assert "Requirements select[hname==node1], rusage[tmp=1GB]" in lines
+
+
 def test_an_interactive_submission_command_is_shown_instead_of_the_resources() -> None:
     """The command decides the resources, so those configured mean nothing."""
     lines = shown(replace(SERVING, submission_command=("a100sh",)))

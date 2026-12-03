@@ -41,6 +41,10 @@ _PROFILES = {
         "scheduler": {"type": "LSF", "submission_mode": "interactive"},
     },
     "exclusive": {"inherit": "base", "resources": {"exclusive": True}},
+    "pinned": {
+        "inherit": "base",
+        "resources": {"requirements": ["select[hname==node1]"]},
+    },
 }
 
 _LOGIN_COMMANDS = ["tunnel", "provision", "prune"]
@@ -494,6 +498,49 @@ def test_exclusive_and_shared_override_the_profile_only_when_given(
 
     assert result.exit_code == 0, result
     assert captured["job"].resources.exclusive is expected
+
+
+@pytest.mark.parametrize(
+    ("profile", "arguments", "expected"),
+    [
+        ("base", [], ()),
+        (
+            "base",
+            ["--requirement", "select[hname==node2]", "--requirement", "rusage[a=1]"],
+            ("select[hname==node2]", "rusage[a=1]"),
+        ),
+        ("pinned", [], ("select[hname==node1]",)),
+        (
+            "pinned",
+            ["--requirement", "select[hname==node2]"],
+            ("select[hname==node2]",),
+        ),
+    ],
+)
+def test_requirements_replace_the_profiles_only_when_given(
+    monkeypatch: pytest.MonkeyPatch,
+    profile: str,
+    arguments: list[str],
+    expected: tuple[str, ...],
+) -> None:
+    captured = capture(monkeypatch, "tunnel")
+
+    result = invoke(["tunnel", profile, *arguments])
+
+    assert result.exit_code == 0, result
+    assert captured["job"].resources.requirements == expected
+
+
+def test_an_empty_requirement_is_refused_naming_the_option(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = capture(monkeypatch, "tunnel")
+
+    result = invoke(["tunnel", "base", "--requirement", ""])
+
+    assert result.exit_code == 2, result
+    assert "--requirement" in result.stderr
+    assert captured == {}
 
 
 @pytest.mark.parametrize(

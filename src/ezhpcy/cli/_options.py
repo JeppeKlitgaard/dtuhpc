@@ -239,6 +239,21 @@ MemoryOpt = Annotated[
         group=RESOURCES_PANEL,
     ),
 ]
+RequirementOpt = Annotated[
+    list[str] | None,
+    Parameter(
+        name="--requirement",
+        negative=(),
+        metavar="REQUIREMENT",
+        help=(
+            "A resource requirement passed to the scheduler as written: for LSF a "
+            "`bsub -R` string, such as `select[hname=='NODE']` to run on NODE; for "
+            "PBS a resource of the select chunk, such as `host=NODE`. May be "
+            "repeated; replaces the profile's requirements."
+        ),
+        group=RESOURCES_PANEL,
+    ),
+]
 QueueTimeoutOpt = Annotated[
     float | None,
     Parameter(
@@ -432,6 +447,7 @@ class ResourceOptions:
     exclusive: ExclusiveOpt = None
     time_limit: TimeLimitOpt = None
     memory: MemoryOpt = None
+    requirements: RequirementOpt = None
 
 
 @Parameter(name="*")

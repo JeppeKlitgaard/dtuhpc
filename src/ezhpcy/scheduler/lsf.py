@@ -145,6 +145,8 @@ class LSFScheduler(Scheduler):
             reservation_unit = divisor * _MEBIBYTE
             memory_mib = (spec.memory_bytes + reservation_unit - 1) // reservation_unit
             command.extend(["-R", f"rusage[mem={memory_mib}MB]"])
+        for requirement in spec.requirements:
+            command.extend(["-R", requirement])
         if spec.gpus:
             command.extend(["-gpu", f"num={spec.gpus}/host"])
         if spec.exclusive:

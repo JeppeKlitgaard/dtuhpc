@@ -55,6 +55,7 @@ class JobSpec:
     gpus: int = 0
     exclusive: bool = False
     queue: str | None = None
+    requirements: tuple[str, ...] = ()
     working_directory: PurePosixPath | None = None
     stdout_path: PurePosixPath | None = None
     stderr_path: PurePosixPath | None = None

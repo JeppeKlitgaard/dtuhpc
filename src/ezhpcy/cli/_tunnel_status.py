@@ -263,6 +263,9 @@ def _requested(status: JobStatus) -> _Rows:
         rows.append(("Memory", t"{memory:detail}"))
     if resources.exclusive:
         rows.append(("Exclusive", t"{'yes':detail}"))
+    if resources.requirements:
+        requirements = ", ".join(resources.requirements)
+        rows.append(("Requirements", t"{requirements:detail}"))
     if (limit := _time_limit(status)) is not None:
         rows.append(("Time limit", t"{limit:detail}"))
     return rows

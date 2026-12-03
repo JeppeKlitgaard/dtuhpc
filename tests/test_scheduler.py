@@ -459,6 +459,33 @@ async def test_lsf_submission_builds_portable_job_spec():
     assert host.stdin == [f"#!/usr/bin/env bash\nexec {_COMMAND} 34321\n"]
 
 
+async def test_lsf_submission_passes_each_requirement_as_a_resource_requirement():
+    host = FakeHost("Job <31415> is submitted to queue <hpc>.\n")
+    spec = JobSpec(
+        command=("true",),
+        name="ezhpcy-worker",
+        requirements=("select[hname=='n-62-11-67']", "rusage[tmp=10GB]"),
+    )
+
+    await _lsf(host).submit(spec)
+
+    assert host.commands == [
+        [
+            "bsub",
+            "-n",
+            "1",
+            "-R",
+            "span[hosts=1]",
+            "-J",
+            "ezhpcy-worker",
+            "-R",
+            "select[hname=='n-62-11-67']",
+            "-R",
+            "rusage[tmp=10GB]",
+        ]
+    ]
+
+
 async def test_lsf_submission_keeps_the_command_quoted():
     host = FakeHost("Job <31415> is submitted to queue <normal>.\n")
     spec = JobSpec(command=("bash", "-c", "echo \"$1\"\necho 'done'", "two words"))
@@ -713,6 +740,30 @@ async def test_pbs_submission_without_working_directory_runs_the_command_directl
             "--",
             _COMMAND,
             "34321",
+        ]
+    ]
+
+
+async def test_pbs_submission_adds_each_requirement_to_the_select_chunk():
+    host = FakeHost("7.server\n")
+    spec = JobSpec(
+        command=(_COMMAND,),
+        name="ezhpcy-worker",
+        gpus=1,
+        requirements=("host=node1", "gpu_model=a100"),
+    )
+
+    await _pbs(host).submit(spec)
+
+    assert host.commands == [
+        [
+            "qsub",
+            "-N",
+            "ezhpcy-worker",
+            "-l",
+            "select=1:ncpus=1:ngpus=1:host=node1:gpu_model=a100",
+            "--",
+            _COMMAND,
         ]
     ]
 

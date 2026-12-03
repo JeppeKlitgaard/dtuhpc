@@ -119,6 +119,7 @@ class PBSScheduler(Scheduler):
             resources.append(f"mem={spec.memory_bytes}b")
         if spec.gpus:
             resources.append(f"ngpus={spec.gpus}")
+        resources.extend(spec.requirements)
         command.extend(["-l", f"select=1:{':'.join(resources)}"])
         if spec.exclusive:
             command.extend(["-l", "place=exclhost"])

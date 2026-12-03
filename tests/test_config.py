@@ -173,6 +173,16 @@ def test_profile_interactive_submission_command_arguments_must_be_usable(
         )
 
 
+@pytest.mark.parametrize("requirements", [[""], ["select[hname==node1]", "a\0b"]])
+def test_profile_resource_requirements_must_be_usable(
+    requirements: list[str],
+) -> None:
+    with pytest.raises(ValidationError, match="requirements"):
+        config_module.Config.from_mapping(
+            {"profile": {"base": {"resources": {"requirements": requirements}}}}
+        )
+
+
 @pytest.mark.parametrize(
     ("profile_name", "expected"),
     [

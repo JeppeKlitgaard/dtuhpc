@@ -208,6 +208,18 @@ class Resources(_SubConfig):
     exclusive: bool = False
     time_limit: TimeLimit | None = None
     memory: PositiveByteSize | None = None
+    # Passed to the scheduler as written, in its own syntax: for LSF a `bsub -R`
+    # string each (`select[hname=='n-62-11-67']`), for PBS a resource of the
+    # `select` chunk each (`host=node1`).
+    requirements: tuple[str, ...] = ()
+
+    @field_validator("requirements")
+    @classmethod
+    def validate_requirements(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        """Refuse empty requirements, and NUL, which no command line can hold."""
+        if any(not requirement or "\0" in requirement for requirement in value):
+            raise ValueError("requirements must not be empty or contain NUL")
+        return value
 
     @property
     def memory_bytes(self) -> int | None:
@@ -443,6 +455,7 @@ class ResourceChanges(TypedDict, total=False):
     exclusive: bool
     time_limit: timedelta | None
     memory: int | str | None
+    requirements: tuple[str, ...]
 
 
 class TimingChanges(TypedDict, total=False):
@@ -491,7 +504,15 @@ class JobConfig(BaseModel):
             {"type", "submission_mode", "interactive_submission_command"}
         ),
         "resources": frozenset(
-            {"queue", "cores", "gpus", "exclusive", "time_limit", "memory"}
+            {
+                "queue",
+                "cores",
+                "gpus",
+                "exclusive",
+                "time_limit",
+                "memory",
+                "requirements",
+            }
         ),
         "lsf": frozenset(
             {"application_profile", "submission_environment", "export_environment"}

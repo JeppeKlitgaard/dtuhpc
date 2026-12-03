@@ -283,6 +283,7 @@ def test_tunnel_command_logs_inherited_submission_options_ignored_by_wrapper(
         ("resources", "exclusive", False),
         ("resources", "time_limit", "1:00"),
         ("resources", "memory", "1GB"),
+        ("resources", "requirements", ["select[hname==node1]"]),
         ("lsf", "application_profile", "qrsh"),
         ("lsf", "submission_environment", {"LSF_QRSH": "true"}),
         ("lsf", "export_environment", ["TERM"]),
@@ -580,8 +581,7 @@ def test_anonymous_alias_digest_excludes_timings() -> None:
 def test_anonymous_alias_digest_is_stable(monkeypatch: pytest.MonkeyPatch) -> None:
     """A change to the digest renames every anonymous tunnel, so make it on purpose.
 
-    Pinned when `lsf.resource_reserve_per_task` and `pbs.command_directory`
-    moved to the profile's `site`, out of the job.
+    Pinned when `resources.requirements` was added.
     """
     monkeypatch.setattr(types_module, "local_machine_id", lambda: "test-machine")
     resolved = digest(
@@ -599,7 +599,7 @@ def test_anonymous_alias_digest_is_stable(monkeypatch: pytest.MonkeyPatch) -> No
     )
 
     assert resolved == (
-        "c5b7d03fbf63c23870a8cb1b0f8fe69a3675396f31358ce6c49b2d6a51f5d4fa"
+        "f04d7c56e6b700d973a16f1fe00d9a92c26261525e2427bb6be0e49b3c331eae"
     )
 
 
